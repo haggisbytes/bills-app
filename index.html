@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bills file test</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f5f2; --panel:#fff; --fg:#1c1b19; --muted:#6b675f; --line:#d9d5cc; --ok:#1f7a3d; --bad:#b3261e; --btn:#1c1b19; --btnfg:#fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161513; --panel:#211f1c; --fg:#f1eee8; --muted:#a8a297; --line:#3a3732; --ok:#6fd08c; --bad:#ff8a80; --btn:#f1eee8; --btnfg:#161513; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:20px 16px 48px; background:var(--bg); color:var(--fg); font:17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:560px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
+  h1 { font-size:26px; margin:0; line-height:1.2; }
+  p { margin:0; }
+  .muted { color:var(--muted); font-size:15px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:10px; }
+  .big { font-size:22px; font-weight:600; line-height:1.25; }
+  .ok { color:var(--ok); }
+  .bad { color:var(--bad); }
+  button { font:inherit; font-weight:600; width:100%; padding:14px 16px; border-radius:10px; border:0; background:var(--btn); color:var(--btnfg); }
+  button.alt { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  button:disabled { opacity:.4; }
+  .step { font-weight:600; }
+  pre { margin:0; padding:12px; background:var(--bg); border:1px solid var(--line); border-radius:8px; font:13px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; max-height:220px; overflow:auto; }
+  ol { margin:0; padding-left:22px; }
+  li { margin:4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bills file test</h1>
+  <p class="muted">This checks one thing: can this phone open a file in your Syncthing folder and save changes back to it?</p>
+
+  <div class="card" id="support">
+    <p class="big" id="supportText">Checking your browser...</p>
+    <p class="muted" id="supportDetail"></p>
+  </div>
+
+  <div class="card">
+    <p class="step">Step 1. Pick a file</p>
+    <p class="muted">No file yet? Make one. Save it inside your Syncthing folder.</p>
+    <button id="btnNew">Make a new test file</button>
+    <button id="btnOpen" class="alt">Open a file I already have</button>
+    <button id="btnReopen" class="alt" hidden>Reopen the last file</button>
+  </div>
+
+  <div class="card">
+    <p class="step">Step 2. Change it and save</p>
+    <p class="muted">Adds one line with the time, then saves it back to the same file.</p>
+    <button id="btnSave" disabled>Add a line and save</button>
+  </div>
+
+  <div class="card">
+    <p class="step">Step 3. Check it</p>
+    <p class="muted">Reads the file again from the phone. Also use this to see a change that came from another device.</p>
+    <button id="btnRead" class="alt" disabled>Read the file again</button>
+  </div>
+
+  <div class="card">
+    <p class="big" id="result">Nothing tried yet.</p>
+    <p class="muted" id="fileName"></p>
+    <pre id="contents" hidden></pre>
+  </div>
+
+  <div class="card">
+    <p class="step">What a pass looks like</p>
+    <ol>
+      <li>Step 2 says "Saved" in green.</li>
+      <li>The file on your other device gets the new line after Syncthing syncs.</li>
+      <li>Change it on the other device, tap Step 3 here, and the change shows up.</li>
+    </ol>
+  </div>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const hasOpen = 'showOpenFilePicker' in window;
+  const hasSave = 'showSaveFilePicker' in window;
+  const secure = window.isSecureContext;
+  let handle = null;
+
+  function setResult(text, kind) {
+    const r = $('result');
+    r.textContent = text;
+    r.className = 'big' + (kind ? ' ' + kind : '');
+  }
+
+  function showContents(text) {
+    const pre = $('contents');
+    pre.hidden = false;
+    pre.textContent = text === '' ? '(the file is empty)' : text;
+  }
+
+  function ready(h) {
+    handle = h;
+    $('fileName').textContent = 'File: ' + h.name;
+    $('btnSave').disabled = false;
+    $('btnRead').disabled = false;
+    rememberHandle(h);
+  }
+
+  // Support check
+  if (hasOpen && secure) {
+    $('supportText').textContent = 'Good news: this browser can do it.';
+    $('supportText').className = 'big ok';
+    $('supportDetail').textContent = hasSave ? 'Open and save are both available.' : 'Open is available. Making a new file is not, so use "Open a file I already have".';
+  } else if (hasOpen && !secure) {
+    $('supportText').textContent = 'Browser is fine, but this page is not on a secure address.';
+    $('supportText').className = 'big bad';
+    $('supportDetail').textContent = 'Open this page from an https address (GitHub Pages works) and try again.';
+  } else {
+    $('supportText').textContent = 'This browser cannot open and save files.';
+    $('supportText').className = 'big bad';
+    $('supportDetail').textContent = 'Use Chrome on Android (version 132 or newer) or Chrome or Edge on a computer. Page secure: ' + (secure ? 'yes' : 'no') + '.';
+    $('btnNew').disabled = true;
+    $('btnOpen').disabled = true;
+  }
+  if (!hasSave) $('btnNew').disabled = true;
+
+  async function allow(h) {
+    const opts = {mode: 'readwrite'};
+    if (h.queryPermission && (await h.queryPermission(opts)) === 'granted') return true;
+    if (h.requestPermission) return (await h.requestPermission(opts)) === 'granted';
+    return true;
+  }
+
+  async function readFile() {
+    const file = await handle.getFile();
+    return await file.text();
+  }
+
+  function explain(err) {
+    if (err && err.name === 'AbortError') return 'Cancelled. Nothing changed.';
+    return 'Did not work: ' + (err && err.name ? err.name + '. ' : '') + (err && err.message ? err.message : '');
+  }
+
+  const fileTypes = [{description: 'Bills data', accept: {'application/json': ['.json']}}];
+
+  $('btnNew').addEventListener('click', async () => {
+    try {
+      const h = await window.showSaveFilePicker({suggestedName: 'bills-test.json', types: fileTypes});
+      const w = await h.createWritable();
+      await w.write(JSON.stringify({note: 'Bills file test', lines: []}, null, 2));
+      await w.close();
+      ready(h);
+      showContents(await readFile());
+      setResult('New file made. Now do Step 2.', 'ok');
+    } catch (err) { setResult(explain(err), err && err.name === 'AbortError' ? '' : 'bad'); }
+  });
+
+  $('btnOpen').addEventListener('click', async () => {
+    try {
+      const picked = await window.showOpenFilePicker({types: fileTypes, multiple: false});
+      ready(picked[0]);
+      showContents(await readFile());
+      setResult('File opened. Now do Step 2.', 'ok');
+    } catch (err) { setResult(explain(err), err && err.name === 'AbortError' ? '' : 'bad'); }
+  });
+
+  $('btnSave').addEventListener('click', async () => {
+    if (!handle) return;
+    try {
+      if (!(await allow(handle))) { setResult('The phone would not allow saving to this file.', 'bad'); return; }
+      let data;
+      try { data = JSON.parse(await readFile()); } catch (e) { data = null; }
+      if (!data || typeof data !== 'object' || !Array.isArray(data.lines)) data = {note: 'Bills file test', lines: []};
+      data.lines.push('Saved from ' + (/Android/i.test(navigator.userAgent) ? 'a phone' : 'a computer') + ' at ' + new Date().toLocaleString('en-GB'));
+      const w = await handle.createWritable();
+      await w.write(JSON.stringify(data, null, 2));
+      await w.close();
+      showContents(await readFile());
+      setResult('Saved. Lines in the file: ' + data.lines.length, 'ok');
+    } catch (err) { setResult(explain(err), 'bad'); }
+  });
+
+  $('btnRead').addEventListener('click', async () => {
+    if (!handle) return;
+    try {
+      showContents(await readFile());
+      setResult('Read OK at ' + new Date().toLocaleTimeString('en-GB'), 'ok');
+    } catch (err) { setResult(explain(err), 'bad'); }
+  });
+
+  // Remember the last file so we can test reopening without the picker
+  function db() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('bills-file-test', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('kv');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function rememberHandle(h) {
+    try { const d = await db(); d.transaction('kv', 'readwrite').objectStore('kv').put(h, 'last'); } catch (e) {}
+  }
+  async function lastHandle() {
+    try {
+      const d = await db();
+      return await new Promise((resolve) => {
+        const req = d.transaction('kv').objectStore('kv').get('last');
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch (e) { return null; }
+  }
+  lastHandle().then((h) => {
+    if (!h || !hasOpen) return;
+    const b = $('btnReopen');
+    b.hidden = false;
+    b.textContent = 'Reopen the last file (' + h.name + ')';
+    b.addEventListener('click', async () => {
+      try {
+        if (!(await allow(h))) { setResult('The phone would not allow access to that file again.', 'bad'); return; }
+        ready(h);
+        showContents(await readFile());
+        setResult('Reopened with no file picker. Nice.', 'ok');
+      } catch (err) { setResult(explain(err), 'bad'); }
+    });
+  });
+})();
+</script>
+</body>
+</html>
